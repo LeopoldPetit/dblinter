@@ -1,0 +1,73 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:14
+    container_name: dblinter-test-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - postgres-test-data:/var/lib/postgresql/data
+
+  postgres-12:
+    image: postgres:12
+    container_name: dblinter-test-postgres-12
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - postgres-12-test-data:/var/lib/postgresql/data
+
+  dblinter-test:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    container_name: dblinter-test-runner
+    depends_on:
+      postgres:
+        condition: service_healthy
+      postgres-12:
+        condition: service_healthy
+    environment:
+      # PostgreSQL 14 connection settings
+      PGHOST: postgres
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+      # PostgreSQL 12 connection settings
+      PG12_HOST: postgres-12
+      PG12_PORT: 5432
+      PG12_USER: postgres
+      PG12_PASSWORD: postgres
+      PG12_DATABASE: postgres
+      # Force use of Docker conftest
+      USE_DOCKER_CONFTEST: "1"
+      # Test settings
+      PYTEST_ARGS: "${PYTEST_ARGS:--v}"
+    volumes:
+      - .:/app
+      - /app/.pytest_cache
+      - /app/__pycache__
+    command: pytest ${PYTEST_ARGS:-tests/}
+
+volumes:
+  postgres-test-data:
+  postgres-12-test-data:

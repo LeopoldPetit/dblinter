@@ -1,10 +1,16 @@
 """Test conftest."""
 
+import os
 import time
 
 import psycopg2
 import pytest
-from testcontainers.postgres import PostgresContainer
+
+# Check if running in Docker environment
+USE_DOCKER_SERVICES = os.getenv("USE_DOCKER_CONFTEST", "0") == "1"
+
+if not USE_DOCKER_SERVICES:
+    from testcontainers.postgres import PostgresContainer
 
 # PG_IMAGE = "registry.gitlab.com/dalibo/postgresql_anonymizer:latest"
 PG_IMAGE = "postgres:14"
@@ -16,33 +22,67 @@ PG_DBNAME = "postgres"
 PG_DRIVER = "psycopg2"
 LOGLEVEL = "WARNING"
 
-postgres = PostgresContainer(
-    image=PG_IMAGE,
-    port=PG_PORT,
-    username=PG_USER,
-    password=PG_PASSWORD,
-    dbname=PG_DBNAME,
-    driver=PG_DRIVER,
-)
+# Only initialize testcontainers if not using Docker services
+if not USE_DOCKER_SERVICES:
+    postgres = PostgresContainer(
+        image=PG_IMAGE,
+        port=PG_PORT,
+        username=PG_USER,
+        password=PG_PASSWORD,
+        dbname=PG_DBNAME,
+        driver=PG_DRIVER,
+    )
 
-postgres_12 = PostgresContainer(
-    image=PG_IMAGE_12,
-    port=PG_PORT,
-    username=PG_USER,
-    password=PG_PASSWORD,
-    dbname=PG_DBNAME,
-    driver=PG_DRIVER,
-)
+    postgres_12 = PostgresContainer(
+        image=PG_IMAGE_12,
+        port=PG_PORT,
+        username=PG_USER,
+        password=PG_PASSWORD,
+        dbname=PG_DBNAME,
+        driver=PG_DRIVER,
+    )
 
 
 @pytest.fixture(name="postgres_instance_args", scope="session", autouse=True)
 def setup(request):
+    if USE_DOCKER_SERVICES:
+        return setup_docker_postgres()
     return manage_postgres(request, postgres)
 
 
 @pytest.fixture(name="postgres12_instance_args", scope="session", autouse=True)
 def setup12(request):
+    if USE_DOCKER_SERVICES:
+        return setup_docker_postgres_12()
     return manage_postgres(request, postgres_12)
+
+
+def setup_docker_postgres() -> dict[str, str | int]:
+    """Use PostgreSQL 14 from docker-compose."""
+    uri = {
+        "user": os.getenv("PGUSER", "postgres"),
+        "password": os.getenv("PGPASSWORD", "postgres"),
+        "host": os.getenv("PGHOST", "postgres"),
+        "port": int(os.getenv("PGPORT", "5432")),
+        "dbname": os.getenv("PGDATABASE", "postgres"),
+        "sslmode": "disable",
+    }
+    wait_for_postgres(uri, 30)
+    return uri
+
+
+def setup_docker_postgres_12() -> dict[str, str | int]:
+    """Use PostgreSQL 12 from docker-compose."""
+    uri = {
+        "user": os.getenv("PG12_USER", "postgres"),
+        "password": os.getenv("PG12_PASSWORD", "postgres"),
+        "host": os.getenv("PG12_HOST", "postgres-12"),
+        "port": int(os.getenv("PG12_PORT", "5432")),
+        "dbname": os.getenv("PG12_DATABASE", "postgres"),
+        "sslmode": "disable",
+    }
+    wait_for_postgres(uri, 30)
+    return uri
 
 
 def wait_for_postgres(uri, timeout=30):
